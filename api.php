@@ -874,22 +874,29 @@ try {
 
             if ($status === 'Done') {
                 if ($serialNumber === '' || $brand === '' || $model === '' || $completedAtInput === '') {
-                    echo json_encode(['success' => false, 'message' => 'Replacement serial number, brand, model, and date/time are required to complete the request.']);
+                    echo json_encode(['success' => false, 'message' => 'Issued asset serial number, brand, model, and date/time are required to complete the request.']);
                     exit;
                 }
 
-                if ($defectiveSerial === '' || $defectiveBrand === '' || $defectiveModel === '') {
+                // Fetch original request to get asset type and purpose
+                $reqStmt = $db->prepare("SELECT * FROM storage_requests WHERE id = :id LIMIT 1");
+                $reqStmt->execute(['id' => $id]);
+                $storageRequest = $reqStmt->fetch();
+                if (!$storageRequest) {
+                    echo json_encode(['success' => false, 'message' => 'Storage request not found.']);
+                    exit;
+                }
+
+                $assetType = !empty($storageRequest['asset_type']) ? $storageRequest['asset_type'] : 'Asset';
+                $purpose = trim((string) ($storageRequest['purpose'] ?? 'Replacement'));
+                $isDeployment = (strcasecmp($purpose, 'Deployment') === 0);
+
+                if (!$isDeployment && ($defectiveSerial === '' || $defectiveBrand === '' || $defectiveModel === '')) {
                     echo json_encode(['success' => false, 'message' => 'Defective asset serial number, brand, and model are required to complete the request.']);
                     exit;
                 }
 
                 $completedAt = date('Y-m-d H:i:s', strtotime($completedAtInput));
-
-                // Fetch original request to get asset type
-                $reqStmt = $db->prepare("SELECT * FROM storage_requests WHERE id = :id LIMIT 1");
-                $reqStmt->execute(['id' => $id]);
-                $storageRequest = $reqStmt->fetch();
-                $assetType = ($storageRequest && !empty($storageRequest['asset_type'])) ? $storageRequest['asset_type'] : 'Asset';
 
                 $db->beginTransaction();
 
@@ -906,71 +913,80 @@ try {
                     defective_location = :defective_location
                     WHERE id = :id");
                 $stmt->execute([
-                    'status'           => $status,
-                    'serial_number'    => $serialNumber,
-                    'brand'            => $brand,
-                    'model'            => $model,
-                    'completed_at'     => $completedAt,
-                    'operator'         => $operator,
-                    'defective_serial' => $defectiveSerial,
-                    'defective_brand'  => $defectiveBrand,
-                    'defective_model'  => $defectiveModel,
-                    'defective_location' => $defectiveLocation,
-                    'id'               => $id
+                    'status'             => $status,
+                    'serial_number'      => $serialNumber,
+                    'brand'              => $brand,
+                    'model'              => $model,
+                    'completed_at'       => $completedAt,
+                    'operator'           => $operator,
+                    'defective_serial'   => $isDeployment ? null : $defectiveSerial,
+                    'defective_brand'    => $isDeployment ? null : $defectiveBrand,
+                    'defective_model'    => $isDeployment ? null : $defectiveModel,
+                    'defective_location' => $isDeployment ? null : $defectiveLocation,
+                    'id'                 => $id
                 ]);
 
-                // Auto-remove matching issued replacement asset from storage
+                // Auto-remove matching issued asset from storage
                 $deleteStorageStmt = $db->prepare("DELETE FROM storage WHERE TRIM(serial_number) = TRIM(:serial_number) LIMIT 1");
                 $deleteStorageStmt->execute(['serial_number' => $serialNumber]);
                 $removedFromStorage = $deleteStorageStmt->rowCount() > 0;
 
-                // Add or update the old / defective asset in storage as 'Defective'
-                $checkDefectiveStmt = $db->prepare("SELECT id FROM storage WHERE TRIM(serial_number) = TRIM(:serial) LIMIT 1");
-                $checkDefectiveStmt->execute(['serial' => $defectiveSerial]);
-                $existingDefective = $checkDefectiveStmt->fetch();
+                if (!$isDeployment) {
+                    // Add or update the old / defective asset in storage as 'Defective'
+                    $checkDefectiveStmt = $db->prepare("SELECT id FROM storage WHERE TRIM(serial_number) = TRIM(:serial) LIMIT 1");
+                    $checkDefectiveStmt->execute(['serial' => $defectiveSerial]);
+                    $existingDefective = $checkDefectiveStmt->fetch();
 
-                if ($existingDefective) {
-                    $updateDefectiveStmt = $db->prepare("UPDATE storage SET 
-                        asset_type = :type,
-                        model = :model,
-                        brand = :brand,
-                        location = :location,
-                        status = 'Defective',
-                        username = :user,
-                        added_at = :added_at
-                        WHERE id = :id");
-                    $updateDefectiveStmt->execute([
-                        'type'     => $assetType,
-                        'model'    => $defectiveModel,
-                        'brand'    => $defectiveBrand,
-                        'location' => $defectiveLocation,
-                        'user'     => $operator,
-                        'added_at' => $completedAt,
-                        'id'       => $existingDefective['id']
-                    ]);
-                } else {
-                    $insertDefectiveStmt = $db->prepare("INSERT INTO storage (
-                        asset_type, model, serial_number, brand, location, quantity, username, added_at, status
-                    ) VALUES (
-                        :type, :model, :serial, :brand, :location, 1, :user, :added_at, 'Defective'
-                    )");
-                    $insertDefectiveStmt->execute([
-                        'type'     => $assetType,
-                        'model'    => $defectiveModel,
-                        'serial'   => $defectiveSerial,
-                        'brand'    => $defectiveBrand,
-                        'location' => $defectiveLocation,
-                        'user'     => $operator,
-                        'added_at' => $completedAt
-                    ]);
+                    if ($existingDefective) {
+                        $updateDefectiveStmt = $db->prepare("UPDATE storage SET 
+                            asset_type = :type,
+                            model = :model,
+                            brand = :brand,
+                            location = :location,
+                            status = 'Defective',
+                            username = :user,
+                            added_at = :added_at
+                            WHERE id = :id");
+                        $updateDefectiveStmt->execute([
+                            'type'     => $assetType,
+                            'model'    => $defectiveModel,
+                            'brand'    => $defectiveBrand,
+                            'location' => $defectiveLocation,
+                            'user'     => $operator,
+                            'added_at' => $completedAt,
+                            'id'       => $existingDefective['id']
+                        ]);
+                    } else {
+                        $insertDefectiveStmt = $db->prepare("INSERT INTO storage (
+                            asset_type, model, serial_number, brand, location, quantity, username, added_at, status
+                        ) VALUES (
+                            :type, :model, :serial, :brand, :location, 1, :user, :added_at, 'Defective'
+                        )");
+                        $insertDefectiveStmt->execute([
+                            'type'     => $assetType,
+                            'model'    => $defectiveModel,
+                            'serial'   => $defectiveSerial,
+                            'brand'    => $defectiveBrand,
+                            'location' => $defectiveLocation,
+                            'user'     => $operator,
+                            'added_at' => $completedAt
+                        ]);
+                    }
                 }
 
                 $historyUsername = $operator;
-                $historyDetails = 'Request ID ' . $id
-                    . ' accepted & marked Done by ' . $operator
-                    . ' | Replacement Issued: ' . $serialNumber . ' (' . $brand . ' ' . $model . ')'
-                    . ' | Defective Asset Stored: ' . $defectiveSerial . ' (' . $defectiveBrand . ' ' . $defectiveModel . ') @ ' . $defectiveLocation
-                    . ' | Completed At: ' . $completedAt;
+                if ($isDeployment) {
+                    $historyDetails = 'Request ID ' . $id
+                        . ' (Deployment) accepted & marked Done by ' . $operator
+                        . ' | Asset Issued: ' . $serialNumber . ' (' . $brand . ' ' . $model . ')'
+                        . ' | Completed At: ' . $completedAt;
+                } else {
+                    $historyDetails = 'Request ID ' . $id
+                        . ' accepted & marked Done by ' . $operator
+                        . ' | Replacement Issued: ' . $serialNumber . ' (' . $brand . ' ' . $model . ')'
+                        . ' | Defective Asset Stored: ' . $defectiveSerial . ' (' . $defectiveBrand . ' ' . $defectiveModel . ') @ ' . $defectiveLocation
+                        . ' | Completed At: ' . $completedAt;
+                }
                 $historyStmt = $db->prepare("INSERT INTO edit_history (station_number, action_type, username, details, changed_at) VALUES (:station_number, :action_type, :username, :details, NOW())");
                 $historyStmt->execute([
                     'station_number' => 0,
@@ -981,9 +997,13 @@ try {
 
                 $db->commit();
 
+                $completionMsg = $isDeployment
+                    ? 'Deployment request completed! Issued asset deducted from storage.'
+                    : 'Request completed! Issued asset deducted and defective asset stored in ' . $defectiveLocation . '.';
+
                 echo json_encode([
                     'success'         => true,
-                    'message'         => 'Request completed! Issued asset deducted and defective asset stored in ' . $defectiveLocation . '.',
+                    'message'         => $completionMsg,
                     'storage_removed' => $removedFromStorage
                 ]);
                 break;
@@ -1070,6 +1090,70 @@ try {
             }
 
             echo json_encode(['success' => true]);
+            break;
+
+        // --------------------------------------------------------
+        // ACTION: UPDATE ITEM IN STORAGE
+        // --------------------------------------------------------
+        case 'update_storage':
+            if (!isset($_SESSION['aether_session_token'])) {
+                http_response_code(401);
+                echo json_encode(['success' => false, 'message' => 'Unauthorized session access.']);
+                exit;
+            }
+
+            $id = intval($inputData['id'] ?? 0);
+            $asset_type = trim($inputData['asset_type'] ?? '');
+            $brand = trim($inputData['brand'] ?? '');
+            $model = trim($inputData['model'] ?? '');
+            $serial_number = trim($inputData['serial_number'] ?? '');
+            $status = trim($inputData['status'] ?? 'In Storage');
+            $location = trim($inputData['location'] ?? 'IT STORAGE');
+            $username = trim($inputData['operator'] ?? ($inputData['username'] ?? ($_SESSION['aether_username'] ?? 'System')));
+
+            if ($id <= 0) {
+                http_response_code(400);
+                echo json_encode(['success' => false, 'message' => 'Invalid storage item ID.']);
+                exit;
+            }
+
+            if ($asset_type === '' || $serial_number === '') {
+                http_response_code(400);
+                echo json_encode(['success' => false, 'message' => 'Asset type and serial number are required.']);
+                exit;
+            }
+
+            $existingStmt = $db->prepare("SELECT id FROM storage WHERE id = :id LIMIT 1");
+            $existingStmt->execute(['id' => $id]);
+            if (!$existingStmt->fetch()) {
+                http_response_code(404);
+                echo json_encode(['success' => false, 'message' => 'Storage item not found.']);
+                exit;
+            }
+
+            $stmt = $db->prepare("UPDATE storage
+                SET asset_type = :type,
+                    brand = :brand,
+                    model = :model,
+                    serial_number = :serial,
+                    location = :location,
+                    username = :user,
+                    status = :status
+                WHERE id = :id");
+            $stmt->execute([
+                'type'     => $asset_type,
+                'brand'    => $brand,
+                'model'    => $model,
+                'serial'   => $serial_number,
+                'location' => $location,
+                'user'     => $username,
+                'status'   => $status,
+                'id'       => $id
+            ]);
+
+            log_edit_history($db, 0, 'UPDATE_STORAGE', "Updated storage item #{$id}: {$asset_type} {$brand} {$model} (SN: {$serial_number}, Location: {$location}, Status: {$status})");
+
+            echo json_encode(['success' => true, 'message' => 'Storage item updated successfully.']);
             break;
 
         // --------------------------------------------------------

@@ -1037,22 +1037,24 @@ document.addEventListener('DOMContentLoaded', () => {
           e.preventDefault();
 
           const requestId = parseInt((requestDoneIdInput && requestDoneIdInput.value) || '0', 10);
+          const purpose = (document.getElementById('request-done-purpose')?.value || 'Replacement').trim();
+          const isDeployment = purpose.toLowerCase() === 'deployment';
           const serialNumber = document.getElementById('request-done-serial').value.trim();
           const brand = document.getElementById('request-done-brand').value.trim();
           const model = document.getElementById('request-done-model').value.trim();
           const completedAt = document.getElementById('request-done-datetime').value;
           const operator = (document.getElementById('request-done-operator')?.value || '').trim();
-          const defectiveSerial = (document.getElementById('request-done-defective-serial')?.value || '').trim();
-          const defectiveBrand = (document.getElementById('request-done-defective-brand')?.value || '').trim();
-          const defectiveModel = (document.getElementById('request-done-defective-model')?.value || '').trim();
-          const defectiveLocation = (document.getElementById('request-done-defective-location')?.value || 'IT STORAGE').trim();
+          const defectiveSerial = isDeployment ? '' : (document.getElementById('request-done-defective-serial')?.value || '').trim();
+          const defectiveBrand = isDeployment ? '' : (document.getElementById('request-done-defective-brand')?.value || '').trim();
+          const defectiveModel = isDeployment ? '' : (document.getElementById('request-done-defective-model')?.value || '').trim();
+          const defectiveLocation = isDeployment ? '' : (document.getElementById('request-done-defective-location')?.value || 'IT STORAGE').trim();
 
           if (!requestId || !serialNumber || !brand || !model || !completedAt) {
-            showToast('Required Fields', 'Please fill Serial Number, Brand, Model, and Date & Time for replacement asset.', 'danger');
+            showToast('Required Fields', 'Please fill Serial Number, Brand, Model, and Date & Time for the issued asset.', 'danger');
             return;
           }
 
-          if (!defectiveSerial || !defectiveBrand || !defectiveModel) {
+          if (!isDeployment && (!defectiveSerial || !defectiveBrand || !defectiveModel)) {
             showToast('Required Fields', 'Please fill Defective Asset Serial Number, Brand, and Model.', 'danger');
             return;
           }
@@ -1077,7 +1079,10 @@ document.addEventListener('DOMContentLoaded', () => {
             .then(response => response.json())
             .then(result => {
               if (result.success) {
-                showToast('Request Completed', result.message || 'The request has been marked as done and defective asset placed in storage.', 'success');
+                const defaultSuccessMsg = isDeployment
+                  ? 'Deployment request marked as done and issued asset deducted from storage.'
+                  : 'The request has been marked as done and defective asset placed in storage.';
+                showToast('Request Completed', result.message || defaultSuccessMsg, 'success');
                 formRequestDone.reset();
                 if (requestDoneIdInput) requestDoneIdInput.value = '';
                 closeModal(modalRequestDone);
@@ -1139,7 +1144,7 @@ document.addEventListener('DOMContentLoaded', () => {
               const isDone = status.toLowerCase() === 'done' || status.toLowerCase() === 'completed';
               const actionCell = isDone
                 ? '<span style="color: #0f5132; font-weight: 700;">Completed</span>'
-                : '<button type="button" class="btn-mark-request-done" data-request-id="' + item.id + '" data-asset-type="' + htmlspecialchars(item.asset_type || 'Asset') + '" style="background: #003D5B; color: white; border: none; border-radius: 4px; padding: 6px 10px; font-size: 11px; font-weight: 700; cursor: pointer;">Done</button>';
+                : '<button type="button" class="btn-mark-request-done" data-request-id="' + item.id + '" data-asset-type="' + htmlspecialchars(item.asset_type || 'Asset') + '" data-purpose="' + htmlspecialchars(item.purpose || 'Replacement') + '" style="background: #003D5B; color: white; border: none; border-radius: 4px; padding: 6px 10px; font-size: 11px; font-weight: 700; cursor: pointer;">Done</button>';
 
               return `
                 <tr style="border-top: 1px solid #D9EAE7;">
@@ -1164,9 +1169,38 @@ document.addEventListener('DOMContentLoaded', () => {
               button.addEventListener('click', () => {
                 const requestId = button.getAttribute('data-request-id');
                 const assetType = button.getAttribute('data-asset-type') || 'Asset';
+                const purpose = (button.getAttribute('data-purpose') || 'Replacement').trim();
+                const isDeployment = purpose.toLowerCase() === 'deployment';
+
                 if (requestDoneIdInput) requestDoneIdInput.value = requestId || '';
                 const requestDoneAssetTypeInput = document.getElementById('request-done-asset-type');
                 if (requestDoneAssetTypeInput) requestDoneAssetTypeInput.value = assetType;
+                const requestDonePurposeInput = document.getElementById('request-done-purpose');
+                if (requestDonePurposeInput) requestDonePurposeInput.value = purpose;
+
+                const issuedTitleEl = document.getElementById('request-done-issued-title');
+                if (issuedTitleEl) {
+                  issuedTitleEl.textContent = isDeployment
+                    ? 'Deployment Asset Issued (From Storage)'
+                    : 'Replacement Asset Issued (From Storage)';
+                }
+
+                const defectiveSection = document.getElementById('request-done-defective-section');
+                const defectiveSerialEl = document.getElementById('request-done-defective-serial');
+                const defectiveBrandEl = document.getElementById('request-done-defective-brand');
+                const defectiveModelEl = document.getElementById('request-done-defective-model');
+                const defectiveLocationEl = document.getElementById('request-done-defective-location');
+
+                if (defectiveSection) {
+                  defectiveSection.style.display = isDeployment ? 'none' : 'block';
+                }
+                [defectiveSerialEl, defectiveBrandEl, defectiveModelEl, defectiveLocationEl].forEach(el => {
+                  if (!el) return;
+                  el.required = !isDeployment;
+                  if (isDeployment && el.tagName !== 'SELECT') {
+                    el.value = '';
+                  }
+                });
 
                 if (requestDoneDatetimeInput && !requestDoneDatetimeInput.value) {
                   const now = new Date();
@@ -1265,11 +1299,24 @@ document.addEventListener('DOMContentLoaded', () => {
             <td>${htmlspecialchars(item.username || 'System')}</td>
             <td><span class="status-pill" style="padding: 3px 10px; border-radius: 12px; font-weight: 600; font-size: 11px; ${statusStyle}">${htmlspecialchars(item.status || 'In Storage')}</span></td>
             <td>
-              <button class="btn-scrap-storage" data-id="${item.id}" style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.2); cursor: pointer; color: #EF4444; padding: 4px 10px; border-radius: 4px; font-weight: 600; font-size: 11px; transition: all 0.15s ease;" onmouseover="this.style.background='rgba(239, 68, 68, 0.2)'" onmouseout="this.style.background='rgba(239, 68, 68, 0.1)'">
-                Remove
-              </button>
+              <div style="display: inline-flex; align-items: center; gap: 6px;">
+                <button type="button" class="btn-edit-storage" data-id="${item.id}" style="background: rgba(0, 61, 91, 0.08); border: 1px solid rgba(0, 61, 91, 0.22); cursor: pointer; color: #003D5B; padding: 4px 10px; border-radius: 4px; font-weight: 600; font-size: 11px; transition: all 0.15s ease;" onmouseover="this.style.background='rgba(0, 61, 91, 0.16)'" onmouseout="this.style.background='rgba(0, 61, 91, 0.08)'">
+                  Edit
+                </button>
+                <button type="button" class="btn-scrap-storage" data-id="${item.id}" style="background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.2); cursor: pointer; color: #EF4444; padding: 4px 10px; border-radius: 4px; font-weight: 600; font-size: 11px; transition: all 0.15s ease;" onmouseover="this.style.background='rgba(239, 68, 68, 0.2)'" onmouseout="this.style.background='rgba(239, 68, 68, 0.1)'">
+                  Remove
+                </button>
+              </div>
             </td>
           `;
+
+          const editBtn = tr.querySelector('.btn-edit-storage');
+          if (editBtn) {
+            editBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              openEditStorageModal(item);
+            });
+          }
 
           const scrapBtn = tr.querySelector('.btn-scrap-storage');
           if (scrapBtn) {
@@ -1579,6 +1626,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const modalStatus = document.getElementById('modal-status');
     const modalDelete = document.getElementById('modal-delete');
     const modalAddStorage = document.getElementById('modal-add-storage');
+    const modalEditStorage = document.getElementById('modal-edit-storage');
     const modalBulkStorage = document.getElementById('modal-bulk-storage');
     const modalBulkAssets = document.getElementById('modal-bulk-assets');
 
@@ -1613,6 +1661,7 @@ document.addEventListener('DOMContentLoaded', () => {
     setupModalClose(modalStatus, 'btn-close-status', 'btn-cancel-status');
     setupModalClose(modalDelete, 'btn-close-delete-modal', 'btn-cancel-delete-modal');
     setupModalClose(modalAddStorage, 'btn-close-add-storage', 'btn-cancel-add-storage');
+    setupModalClose(modalEditStorage, 'btn-close-edit-storage', 'btn-cancel-edit-storage');
     setupModalClose(modalBulkStorage, 'btn-close-bulk-storage', 'btn-cancel-bulk-storage');
     setupModalClose(modalBulkAssets, 'btn-close-bulk-assets', 'btn-cancel-bulk-assets');
 
@@ -2531,6 +2580,88 @@ document.addEventListener('DOMContentLoaded', () => {
               } else {
                 showToast("Add Failed", res.message || "Failed to log item into storage.", "danger");
               }
+            });
+        });
+      }
+
+      function setSelectValueWithFallback(selectEl, value, fallbackValue) {
+        if (!selectEl) return;
+        const targetVal = (value !== undefined && value !== null && String(value).trim() !== '')
+          ? String(value).trim()
+          : fallbackValue;
+        const hasOption = Array.from(selectEl.options).some(opt => opt.value === targetVal);
+        if (!hasOption && targetVal) {
+          const customOpt = document.createElement('option');
+          customOpt.value = targetVal;
+          customOpt.textContent = targetVal;
+          selectEl.appendChild(customOpt);
+        }
+        selectEl.value = targetVal;
+      }
+
+      function openEditStorageModal(item) {
+        if (!modalEditStorage || !item) return;
+        const idInput = document.getElementById('edit-storage-id');
+        const assetTypeSelect = document.getElementById('edit-storage-asset-type');
+        const brandInput = document.getElementById('edit-storage-brand');
+        const modelInput = document.getElementById('edit-storage-model');
+        const serialInput = document.getElementById('edit-storage-serial');
+        const statusSelect = document.getElementById('edit-storage-status');
+        const operatorInput = document.getElementById('edit-storage-operator');
+        const locationSelect = document.getElementById('edit-storage-location');
+
+        if (idInput) idInput.value = item.id || '';
+        setSelectValueWithFallback(assetTypeSelect, item.asset_type, 'CPU');
+        if (brandInput) brandInput.value = item.brand || '';
+        if (modelInput) modelInput.value = item.model || '';
+        if (serialInput) serialInput.value = item.serial_number || '';
+        setSelectValueWithFallback(statusSelect, item.status, 'In Storage');
+        if (operatorInput) operatorInput.value = item.username || '';
+        setSelectValueWithFallback(locationSelect, item.location, 'IT STORAGE');
+
+        openModal(modalEditStorage);
+        if (window.lucide) { lucide.createIcons(); }
+      }
+
+      const formEditStorage = document.getElementById('form-edit-storage');
+      if (formEditStorage && modalEditStorage) {
+        formEditStorage.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const id = parseInt(document.getElementById('edit-storage-id')?.value || '0', 10);
+          const assetType = document.getElementById('edit-storage-asset-type')?.value || '';
+          const brand = document.getElementById('edit-storage-brand')?.value.trim() || '';
+          const model = document.getElementById('edit-storage-model')?.value.trim() || '';
+          const serial = document.getElementById('edit-storage-serial')?.value.trim() || '';
+          const status = document.getElementById('edit-storage-status')?.value || 'In Storage';
+          const operator = document.getElementById('edit-storage-operator')?.value.trim() || '';
+          const location = document.getElementById('edit-storage-location')?.value || 'IT STORAGE';
+
+          fetch('api.php?action=update_storage', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: id,
+              asset_type: assetType,
+              brand: brand,
+              model: model,
+              serial_number: serial,
+              status: status,
+              operator: operator,
+              location: location
+            })
+          })
+            .then(res => res.json())
+            .then(res => {
+              if (res.success) {
+                showToast("Storage Item Updated", "Storage item details saved.", "success");
+                closeModal(modalEditStorage);
+                fetchStorageFromDatabase();
+              } else {
+                showToast("Update Failed", res.message || "Could not update storage item.", "danger");
+              }
+            })
+            .catch(() => {
+              showToast("Update Failed", "Server error while updating storage item.", "danger");
             });
         });
       }

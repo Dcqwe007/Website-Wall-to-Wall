@@ -729,6 +729,73 @@ session_write_close();
     </div>
   </div>
 
+  <!-- Modal 5b: Edit Storage Item -->
+  <div class="modal-overlay" id="modal-edit-storage">
+    <div class="glass-panel modal-card" style="max-width: 520px; padding: 24px;">
+      <div class="modal-header" style="margin-bottom: 16px;">
+        <h2 class="modal-title" style="font-size: 17px;">
+          <i data-lucide="edit-3" style="color: var(--bg-header-footer); width: 18px; height: 18px;"></i>
+          Edit Storage Item
+        </h2>
+        <button type="button" class="btn-modal-close" id="btn-close-edit-storage">
+          <i data-lucide="x" style="width: 18px; height: 18px;"></i>
+        </button>
+      </div>
+      <form id="form-edit-storage">
+        <input type="hidden" id="edit-storage-id">
+        <div class="modal-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label">Type of Asset</label>
+            <select class="modal-input-field" id="edit-storage-asset-type" required>
+              <option value="CPU">CPU</option>
+              <option value="Monitor">Monitor</option>
+              <option value="Other Hardware">Other Hardware</option>
+            </select>
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label">Brand</label>
+            <input type="text" class="modal-input-field" id="edit-storage-brand" placeholder="e.g. HP, Dell, Samsung" required>
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label">Model</label>
+            <input type="text" class="modal-input-field" id="edit-storage-model" placeholder="e.g. ProDisplay P201" required>
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label">Serial Number</label>
+            <input type="text" class="modal-input-field" id="edit-storage-serial" placeholder="e.g. 3CQ4210W7V" required>
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label">Status (Condition)</label>
+            <select class="modal-input-field" id="edit-storage-status" required>
+              <option value="Working">Working</option>
+              <option value="Defective">Defective</option>
+              <option value="Disposal">Disposal</option>
+              <option value="In Storage">In Storage</option>
+              <option value="For Repair">For Repair</option>
+            </select>
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label class="form-label">Operator</label>
+            <input type="text" class="modal-input-field" id="edit-storage-operator" required>
+          </div>
+          <div class="form-group" style="margin-bottom: 0; grid-column: span 2;">
+            <label class="form-label">Storage Location</label>
+            <select class="modal-input-field" id="edit-storage-location" required>
+              <option value="IT STORAGE">IT STORAGE</option>
+              <option value="GF STORAGE 1">GF STORAGE 1</option>
+              <option value="GF STORAGE 2">GF STORAGE 2</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="modal-actions" style="padding-top: 16px; margin-top: 16px; border-top: 1px solid #E5E7EB;">
+          <button type="button" class="btn-action" id="btn-cancel-edit-storage">Cancel</button>
+          <button type="submit" class="btn-action btn-primary" id="btn-save-edit-storage" style="width: auto; background-color: #25E2CC; color: #002B3D; border: none; font-weight: 600;">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Modal 6: Request Asset from Storage -->
   <div class="modal-overlay" id="modal-request-storage">
     <div class="glass-panel modal-card" style="max-width: 560px; padding: 24px;">
@@ -796,11 +863,12 @@ session_write_close();
       <form id="form-request-done">
         <input type="hidden" id="request-done-id">
         <input type="hidden" id="request-done-asset-type">
+        <input type="hidden" id="request-done-purpose" value="Replacement">
 
-        <!-- Section 1: Replacement Asset Issued -->
+        <!-- Section 1: Issued Asset (From Storage) -->
         <div style="font-size: 12px; font-weight: 700; color: #003D5B; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.05em; display: flex; align-items: center; gap: 6px;">
           <i data-lucide="package-check" style="width: 15px; height: 15px; color: #25E2CC;"></i>
-          Replacement Asset Issued (From Storage)
+          <span id="request-done-issued-title">Replacement Asset Issued (From Storage)</span>
         </div>
         <div class="modal-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px;">
           <div class="form-group" style="margin-bottom: 0; grid-column: span 2;">
@@ -817,31 +885,33 @@ session_write_close();
           </div>
         </div>
 
-        <!-- Section 2: Old / Defective Asset Returned -->
-        <div style="font-size: 12px; font-weight: 700; color: #B91C1C; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.05em; display: flex; align-items: center; gap: 6px; padding-top: 12px; border-top: 1px dashed #D2D6DE;">
-          <i data-lucide="alert-triangle" style="width: 15px; height: 15px; color: #DC2626;"></i>
-          Old / Defective Asset (Stored as Defective)
-        </div>
-        <div class="modal-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px;">
-          <div class="form-group" style="margin-bottom: 0; grid-column: span 2;">
-            <label class="form-label">Defective Serial Number</label>
-            <input type="text" class="modal-input-field" id="request-done-defective-serial" placeholder="e.g. DEF-00129 / CN-OLD-1102" required>
+        <!-- Section 2: Old / Defective Asset Returned (Replacement only) -->
+        <div id="request-done-defective-section">
+          <div style="font-size: 12px; font-weight: 700; color: #B91C1C; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.05em; display: flex; align-items: center; gap: 6px; padding-top: 12px; border-top: 1px dashed #D2D6DE;">
+            <i data-lucide="alert-triangle" style="width: 15px; height: 15px; color: #DC2626;"></i>
+            Old / Defective Asset (Stored as Defective)
           </div>
-          <div class="form-group" style="margin-bottom: 0;">
-            <label class="form-label">Defective Brand</label>
-            <input type="text" class="modal-input-field" id="request-done-defective-brand" placeholder="e.g. HP" required>
-          </div>
-          <div class="form-group" style="margin-bottom: 0;">
-            <label class="form-label">Defective Model</label>
-            <input type="text" class="modal-input-field" id="request-done-defective-model" placeholder="e.g. ProDesk 600 G3" required>
-          </div>
-          <div class="form-group" style="margin-bottom: 0; grid-column: span 2;">
-            <label class="form-label">Storage Location (For Defective Asset)</label>
-            <select class="modal-input-field" id="request-done-defective-location" required>
-              <option value="IT STORAGE">IT STORAGE</option>
-              <option value="GF STORAGE 1">GF STORAGE 1</option>
-              <option value="GF STORAGE 2">GF STORAGE 2</option>
-            </select>
+          <div class="modal-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px;">
+            <div class="form-group" style="margin-bottom: 0; grid-column: span 2;">
+              <label class="form-label">Defective Serial Number</label>
+              <input type="text" class="modal-input-field" id="request-done-defective-serial" placeholder="e.g. DEF-00129 / CN-OLD-1102" required>
+            </div>
+            <div class="form-group" style="margin-bottom: 0;">
+              <label class="form-label">Defective Brand</label>
+              <input type="text" class="modal-input-field" id="request-done-defective-brand" placeholder="e.g. HP" required>
+            </div>
+            <div class="form-group" style="margin-bottom: 0;">
+              <label class="form-label">Defective Model</label>
+              <input type="text" class="modal-input-field" id="request-done-defective-model" placeholder="e.g. ProDesk 600 G3" required>
+            </div>
+            <div class="form-group" style="margin-bottom: 0; grid-column: span 2;">
+              <label class="form-label">Storage Location (For Defective Asset)</label>
+              <select class="modal-input-field" id="request-done-defective-location" required>
+                <option value="IT STORAGE">IT STORAGE</option>
+                <option value="GF STORAGE 1">GF STORAGE 1</option>
+                <option value="GF STORAGE 2">GF STORAGE 2</option>
+              </select>
+            </div>
           </div>
         </div>
 
